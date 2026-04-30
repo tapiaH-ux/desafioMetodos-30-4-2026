@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NVIDIA DLSS - Optimizador de IA</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjs/10.6.4/math.js"></script>
+    <style>
+        body { background-color: #0b0f19; color: #e5e7eb; font-family: 'Inter', sans-serif; }
+        .nvidia-green { color: #76b900; }
+        .bg-nvidia { background-color: #76b900; }
+        .card { background: rgba(31, 41, 55, 0.5); backdrop-filter: blur(10px); border: 1px solid rgba(75, 85, 99, 0.3); border-radius: 1rem; }
+        canvas { border-radius: 0.5rem; cursor: move; }
+        .math-font { font-family: 'Cambria Math', 'Times New Roman', serif; }
+        input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+    <div class="max-w-7xl mx-auto">
+        <!-- Header -->
+        <header class="flex flex-col md:flex-row justify-between items-center mb-8 gap-4">
+            <div>
+                <h1 class="text-4xl font-extrabold nvidia-green tracking-tighter">NVIDIA DLSS <span class="text-white text-2xl font-light italic">Reconstructor IA</span></h1>
+                <p class="text-gray-400 mt-1">Desafío Académico: Modelado y Resolución de Sistemas Lineales</p>
+            </div>
+            <div class="flex gap-2">
+                <button onclick="loadScenario('ideal')" class="px-4 py-2 bg-gray-800 hover:bg-gray-700 rounded-lg transition border border-gray-600">Ideal</button>
+                <button onclick="loadScenario('stress')" class="px-4 py-2 bg-gray-800 hover:bg-gray-700 rounded-lg transition border border-gray-600">Estrés (8K)</button>
+                <button onclick="loadScenario('ill')" class="px-4 py-2 bg-gray-800 hover:bg-gray-700 rounded-lg transition border border-gray-600">Mal Condicionado</button>
+            </div>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <!-- Matrix Editor -->
+            <div class="card p-6 flex flex-col gap-4">
+                <h2 class="text-xl font-bold border-b border-gray-700 pb-2 mb-2">Configuración de Pesos (A | b)</h2>
+                <div class="grid grid-cols-4 gap-2 mb-4" id="matrix-input">
+                    <!-- JS will populate inputs here -->
+                </div>
+                
+                <div class="flex flex-col gap-3">
+                    <label class="text-sm text-gray-400">Factor de Relajación (SOR) ω:</label>
+                    <input type="range" id="omega-slider" min="0.1" max="1.9" step="0.1" value="1.1" class="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-nvidia">
+                    <div class="flex justify-between text-xs"><span>0.1</span><span id="omega-val" class="font-bold nvidia-green">1.1</span><span>1.9</span></div>
+                </div>
+
+                <button onclick="solveSystem()" class="w-full bg-nvidia hover:bg-green-600 text-black font-bold py-3 rounded-xl transition shadow-lg shadow-green-900/20">
+                    EJECUTAR RECONSTRUCCIÓN
+                </button>
+
+                <div class="mt-4 text-xs text-gray-400 leading-relaxed">
+                    <p><strong>Variables Biológicas/IA:</strong></p>
+                    <ul class="list-disc ml-4 mt-1">
+                        <li>$x_1$: Muestreo Espacial (Spatial Data)</li>
+                        <li>$x_2$: Vectores de Movimiento (Motion Vectors)</li>
+                        <li>$x_3$: Feedback Temporal (Historical Data)</li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- Visualization -->
+            <div class="lg:col-span-2 card p-6 relative">
+                <h2 class="text-xl font-bold mb-4 flex justify-between items-center">
+                    Intersección de Hiperplanos (n=3)
+                    <span class="text-sm font-normal text-gray-400">Usa el mouse para rotar</span>
+                </h2>
+                <div id="canvas-container" class="w-full h-[450px] bg-black/40 rounded-lg border border-gray-700 overflow-hidden">
+                    <!-- Three.js Canvas -->
+                </div>
+                <div id="solution-badge" class="absolute bottom-10 right-10 bg-nvidia/90 text-black px-4 py-2 rounded-full font-bold shadow-xl hidden">
+                    Solución: [0, 0, 0]
+                </div>
+            </div>
+
+            <!-- Analysis & Comparison Table -->
+            <div class="lg:col-span-3 card p-6">
+                <h2 class="text-xl font-bold mb-6 border-b border-gray-700 pb-2">Cuadro 1: Comparativa de Eficiencia (Tolerancia $10^{-6}$)</h2>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left">
+                        <thead>
+                            <tr class="text-gray-400 border-b border-gray-800">
+                                <th class="pb-3 px-2">Método</th>
+                                <th class="pb-3 px-2">Tipo</th>
+                                <th class="pb-3 px-2">Iteraciones</th>
+                                <th class="pb-3 px-2">Residuo Final</th>
+                                <th class="pb-3 px-2">Estado</th>
+                            </tr>
+                        </thead>
+                        <tbody id="results-table">
+                            <!-- JS will populate rows -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Analysis text -->
+            <div class="lg:col-span-3 grid grid-cols-1 md:grid-cols-2 gap-6 mt-2">
+                <div class="card p-6">
+                    <h3 class="font-bold nvidia-green mb-2">Interpretación Técnica</h3>
+                    <p class="text-sm text-gray-300 leading-relaxed">
+                        En el contexto de DLSS, un <strong>sistema mal condicionado</strong> ocurre cuando los vectores de movimiento y los datos espaciales son casi paralelos (escenas estáticas). Esto genera inestabilidad numérica. Los métodos clásicos como Jacobi fallan porque no logran distinguir la información redundante, mientras que el <strong>Gradiente Conjugado</strong> proyecta el error en direcciones ortogonales, encontrando la solución óptima incluso con ruido.
+                    </p>
+                </div>
+                <div class="card p-6">
+                    <h3 class="font-bold nvidia-green mb-2">Rigor Matemático</h3>
+                    <p class="text-sm text-gray-300 leading-relaxed">
+                        La <strong>Factorización LU</strong> actúa como nuestro "Ground Truth". Al descomponer $A$ en $L$ y $U$, eliminamos la incertidumbre de la convergencia. En la implementación de la IA, usamos los resultados de LU para validar que el entrenamiento de la red neuronal sea preciso antes de desplegar los métodos iterativos optimizados para tiempo real.
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- CONFIGURACIÓN Y ESTADO ---
+        let scene, camera, renderer, planesGroup;
+        const matrixInputs = [];
+        const bInputs = [];
+        const TOLERANCE = 1e-6;
+        const MAX_ITER = 2000;
+
+        const scenarios = {
+            ideal: {
+                A: [[10, 2, 1], [1, 12, 2], [1, 1, 15]],
+                b: [13, 15, 17]
+            },
+            stress: {
+                A: [[150, 40, 20], [30, 180, 50], [20, 30, 200]],
+                b: [210, 260, 250]
+            },
+            ill: {
+                A: [[1, 0.5, 0.5], [0.5, 1, 0.5], [0.5, 0.5001, 0.5001]],
+                b: [2, 2, 1.5002]
+            }
+        };
+
+        // --- INICIALIZACIÓN ---
+        window.onload = () => {
+            initMatrixGrid();
+            initThreeJS();
+            loadScenario('ideal');
+            animate();
+        };
+
+        function initMatrixGrid() {
+            const container = document.getElementById('matrix-input');
+            for (let i = 0; i < 3; i++) {
+                for (let j = 0; j < 3; j++) {
+                    const input = document.createElement('input');
+                    input.type = 'number';
+                    input.step = 'any';
+                    input.className = 'w-full bg-gray-800 border border-gray-700 rounded p-2 text-center text-sm focus:border-nvidia outline-none';
+                    input.placeholder = `a${i+1}${j+1}`;
+                    container.appendChild(input);
+                    matrixInputs.push(input);
+                }
+                const bInput = document.createElement('input');
+                bInput.type = 'number';
+                bInput.step = 'any';
+                bInput.className = 'w-full bg-green-900/30 border border-nvidia/50 rounded p-2 text-center text-sm font-bold outline-none';
+                bInput.placeholder = `b${i+1}`;
+                container.appendChild(bInput);
+                bInputs.push(bInput);
+            }
+            
+            document.getElementById('omega-slider').oninput = (e) => {
+                document.getElementById('omega-val').innerText = e.target.value;
+            };
+        }
+
+        function loadScenario(type) {
+            const sc = scenarios[type];
+            let k = 0;
+            for (let i = 0; i < 3; i++) {
+                for (let j = 0; j < 3; j++) {
+                    matrixInputs[k++].value = sc.A[i][j];
+                }
+                bInputs[i].value = sc.b[i];
+            }
+            solveSystem();
+        }
+
+        // --- ALGORITMOS MATEMÁTICOS ---
+
+        function getMatrixData() {
+            let k = 0;
+            const A = [];
+            const b = [];
+            for (let i = 0; i < 3; i++) {
+                A[i] = [];
+                for (let j = 0; j < 3; j++) {
+                    A[i][j] = parseFloat(matrixInputs[k++].value) || 0;
+                }
+                b[i] = parseFloat(bInputs[i].value) || 0;
+            }
+            return { A, b };
+        }
+
+        function solveLU(A_raw, b_raw) {
+            try {
+                const x = math.lusolve(A_raw, b_raw).flat();
+                return { x, iter: 1, resid: 0 };
+            } catch (e) { return null; }
+        }
+
+        function solveJacobi(A, b) {
+            let x = [0, 0, 0];
+            let iter = 0;
+            while (iter < MAX_ITER) {
+                let x_new = [];
+                for (let i = 0; i < 3; i++) {
+                    let sum = 0;
+                    for (let j = 0; j < 3; j++) {
+                        if (i !== j) sum += A[i][j] * x[j];
+                    }
+                    x_new[i] = (b[i] - sum) / A[i][i];
+                }
+                let diff = math.norm(math.subtract(x_new, x));
+                x = x_new;
+                iter++;
+                if (diff < TOLERANCE) return { x, iter, resid: diff };
+            }
+            return { x, iter, resid: 'N/A', failed: true };
+        }
+
+        function solveGaussSeidel(A, b) {
+            let x = [0, 0, 0];
+            let iter = 0;
+            while (iter < MAX_ITER) {
+                let x_old = [...x];
+                for (let i = 0; i < 3; i++) {
+                    let sum = 0;
+                    for (let j = 0; j < 3; j++) {
+                        if (i !== j) sum += A[i][j] * x[j];
+                    }
+                    x[i] = (b[i] - sum) / A[i][i];
+                }
+                let diff = math.norm(math.subtract(x, x_old));
+                iter++;
+                if (diff < TOLERANCE) return { x, iter, resid: diff };
+            }
+            return { x, iter, resid: 'N/A', failed: true };
+        }
+
+        function solveSOR(A, b, omega) {
+            let x = [0, 0, 0];
+            let iter = 0;
+            while (iter < MAX_ITER) {
+                let x_old = [...x];
+                for (let i = 0; i < 3; i++) {
+                    let sum = 0;
+                    for (let j = 0; j < 3; j++) {
+                        if (i !== j) sum += A[i][j] * x[j];
+                    }
+                    let gs_val = (b[i] - sum) / A[i][i];
+                    x[i] = (1 - omega) * x[i] + omega * gs_val;
+                }
+                let diff = math.norm(math.subtract(x, x_old));
+                iter++;
+                if (diff < TOLERANCE) return { x, iter, resid: diff };
+            }
+            return { x, iter, resid: 'N/A', failed: true };
+        }
+
+        function solvePCG(A, b) {
+            // Gradiente Conjugado con Precondicionador Jacobi (Diagonal)
+            let x = [0, 0, 0];
+            let r = math.subtract(b, math.multiply(A, x));
+            let M_inv = [1/A[0][0], 1/A[1][1], 1/A[2][2]]; // Precondicionador simple
+            let z = math.dotMultiply(M_inv, r);
+            let p = [...z];
+            let iter = 0;
+            
+            while (iter < 100) {
+                let Ap = math.multiply(A, p);
+                let alpha = math.dot(r, z) / math.dot(p, Ap);
+                x = math.add(x, math.multiply(alpha, p));
+                let r_new = math.subtract(r, math.multiply(alpha, Ap));
+                
+                if (math.norm(r_new) < TOLERANCE) return { x, iter: iter+1, resid: math.norm(r_new) };
+                
+                let z_new = math.dotMultiply(M_inv, r_new);
+                let beta = math.dot(r_new, z_new) / math.dot(r, z);
+                p = math.add(z_new, math.multiply(beta, p));
+                
+                r = r_new;
+                z = z_new;
+                iter++;
+            }
+            return { x, iter, resid: math.norm(r) };
+        }
+
+        function solveSystem() {
+            const { A, b } = getMatrixData();
+            const omega = parseFloat(document.getElementById('omega-slider').value);
+
+            const results = [
+                { name: 'Factorización LU', type: 'Directo', ...solveLU(A, b) },
+                { name: 'Jacobi', type: 'Iterativo', ...solveJacobi(A, b) },
+                { name: 'Gauss-Seidel', type: 'Iterativo', ...solveGaussSeidel(A, b) },
+                { name: 'SOR', type: 'Avanzado', ...solveSOR(A, b, omega) },
+                { name: 'Gradiente Conjugado P.', type: 'Avanzado', ...solvePCG(A, b) }
+            ];
+
+            updateTable(results);
+            update3D(A, b, results[0].x);
+        }
+
+        function updateTable(results) {
+            const tbody = document.getElementById('results-table');
+            tbody.innerHTML = '';
+            results.forEach(res => {
+                const row = document.createElement('tr');
+                row.className = 'border-b border-gray-800 hover:bg-white/5 transition';
+                const statusColor = res.failed ? 'text-red-500' : 'nvidia-green';
+                const statusText = res.failed ? 'No Converge' : (res.iter < 20 ? 'Óptimo' : 'Convergente');
+                
+                row.innerHTML = `
+                    <td class="py-4 px-2 font-bold">${res.name}</td>
+                    <td class="py-4 px-2 text-gray-400">${res.type}</td>
+                    <td class="py-4 px-2 font-mono">${res.iter}</td>
+                    <td class="py-4 px-2 font-mono text-xs">${typeof res.resid === 'number' ? res.resid.toExponential(3) : res.resid}</td>
+                    <td class="py-4 px-2"><span class="px-2 py-1 rounded text-xs font-bold bg-opacity-10 ${statusColor}">${statusText}</span></td>
+                `;
+                tbody.appendChild(row);
+            });
+
+            const badge = document.getElementById('solution-badge');
+            if (results[0].x) {
+                badge.innerText = `Solución: [${results[0].x.map(v => v.toFixed(3)).join(', ')}]`;
+                badge.classList.remove('hidden');
+            }
+        }
+
+        // --- THREE.JS VISUALIZACIÓN ---
+
+        function initThreeJS() {
+            const container = document.getElementById('canvas-container');
+            scene = new THREE.Scene();
+            camera = new THREE.PerspectiveCamera(75, container.clientWidth / container.clientHeight, 0.1, 1000);
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(container.clientWidth, container.clientHeight);
+            container.appendChild(renderer.domElement);
+
+            // Luces
+            const ambient = new THREE.AmbientLight(0xffffff, 0.5);
+            scene.add(ambient);
+            const point = new THREE.PointLight(0x76b900, 1);
+            point.position.set(5, 5, 5);
+            scene.add(point);
+
+            // Rejilla y Ejes
+            const grid = new THREE.GridHelper(10, 10, 0x444444, 0x222222);
+            scene.add(grid);
+            const axes = new THREE.AxesHelper(5);
+            scene.add(axes);
+
+            planesGroup = new THREE.Group();
+            scene.add(planesGroup);
+
+            camera.position.set(5, 5, 5);
+            camera.lookAt(0, 0, 0);
+
+            // Controles básicos de mouse
+            let isDragging = false;
+            let previousMousePosition = { x: 0, y: 0 };
+            container.onmousedown = (e) => { isDragging = true; };
+            window.onmouseup = () => { isDragging = false; };
+            window.onmousemove = (e) => {
+                if (isDragging) {
+                    const deltaMove = { x: e.offsetX - previousMousePosition.x, y: e.offsetY - previousMousePosition.y };
+                    planesGroup.rotation.y += deltaMove.x * 0.01;
+                    planesGroup.rotation.x += deltaMove.y * 0.01;
+                }
+                previousMousePosition = { x: e.offsetX, y: e.offsetY };
+            };
+        }
+
+        function update3D(A, b, solution) {
+            planesGroup.clear();
+            const colors = [0x76b900, 0x3b82f6, 0xf59e0b];
+            const size = 6;
+
+            for (let i = 0; i < 3; i++) {
+                // ax + by + cz = d  =>  z = (d - ax - by)/c
+                const geometry = new THREE.PlaneGeometry(size, size, 10, 10);
+                const material = new THREE.MeshPhongMaterial({
+                    color: colors[i],
+                    side: THREE.DoubleSide,
+                    transparent: true,
+                    opacity: 0.4,
+                    wireframe: false
+                });
+
+                const mesh = new THREE.Mesh(geometry, material);
+                
+                // Orientación del plano usando el vector normal [a, b, c]
+                const normal = new THREE.Vector3(A[i][0], A[i][1], A[i][2]).normalize();
+                mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+                
+                // Distancia al origen: d / |normal|
+                const d = b[i] / new THREE.Vector3(A[i][0], A[i][1], A[i][2]).length();
+                mesh.position.copy(normal.multiplyScalar(d));
+
+                planesGroup.add(mesh);
+            }
+
+            // Marcador de la solución
+            if (solution) {
+                const dotGeo = new THREE.SphereGeometry(0.15, 32, 32);
+                const dotMat = new THREE.MeshBasicMaterial({ color: 0xff0000 });
+                const dot = new THREE.Mesh(dotGeo, dotMat);
+                dot.position.set(solution[0], solution[1], solution[2]);
+                planesGroup.add(dot);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            renderer.render(scene, camera);
+        }
+
+        window.onresize = () => {
+            const container = document.getElementById('canvas-container');
+            camera.aspect = container.clientWidth / container.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        };
+    </script>
+</body>
+</html>
